@@ -1,8 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import type { Slide } from "@/components/media/GalleryViewer";
+import { GalleryViewer, type Slide } from "@/components/media/GalleryViewer";
 import { MediaFrame } from "@/components/media/MediaFrame";
 import { MediaOpen } from "@/components/media/MediaOpen";
 import { Tabs } from "@/components/ui/Tabs";
@@ -14,11 +13,8 @@ export type { GalleryTab };
 
 import { ViewerBoundary } from "@/components/media/ViewerBoundary";
 
-// The full-screen viewer loads only when someone opens a card.
-const GalleryViewer = dynamic(
-  () => import("@/components/media/GalleryViewer").then((m) => m.GalleryViewer),
-  { ssr: false },
-);
+// The phone viewer is imported up front (not lazily): it must mount and call play() inside the
+// same tap, or iOS refuses sound.
 
 /** The tab in the address bar (?tab=reels), so Back returns to it. */
 const TAB_PARAM: Record<GalleryTab, string> = {
@@ -38,10 +34,16 @@ function watchUrl(embed: string) {
   return vimeo ? `https://vimeo.com/${vimeo[1]}` : embed;
 }
 
-/** A grid item's video as a viewer slide (our files and YouTube/Vimeo; Instagram reels play as files). */
+/** Short-form videos (reels, AI avatars) are the only videos the phone viewer shows. */
+const isShort = (m: Shown) => {
+  const k = kindOf(m);
+  return k === "reel" || k === "ai-avatar";
+};
+
+/** A reel or AI avatar as a phone viewer slide (our files, YouTube links; Instagram reels play as files). */
 function videoSlide(m: Shown): Slide | null {
   const p = m.play;
-  if (p?.type !== "file" && p?.type !== "embed") return null;
+  if (!isShort(m) || (p?.type !== "file" && p?.type !== "embed")) return null;
   return {
     key: m.id,
     title: m.title,
@@ -75,9 +77,13 @@ type Layout = {
  *   of photos or one row of reels, or one 360 tour and a half; "See more" scrolls inside it (and hands the wheel
  *   back to the page at either end); the page doesn't grow.
  * Tabs without items are hidden.
- * Videos (reels, AI avatars, long-form) open the full-screen viewer on every screen size, with
- * previous/next through the tab's videos; on phones nothing plays in the card. Photo sets open
- * the same viewer on phones (swipe between the photos) and the zoom viewer on larger screens.
+ * Device rules, kept strictly apart (owner, 26 Nov 2026):
+ * - Phone (< 768px): reels and AI avatars open the full-screen viewer (previous/next through the
+ *   tab's reels); photo sets open it too. Long-form plays in the card (never in the viewer).
+ * - Desktop/tablet (≥ 768px): videos play in the card, as before 42f5f1a. With a mouse, reels and
+ *   AI avatars play on hover; on touch tablets a tap plays/pauses. YouTube/Vimeo load in the card.
+ *   Photo sets open the zoom viewer.
+ * 360 tours are the same everywhere (modal on phones, in the card on larger screens).
  * 360 tours keep their own modal / in-card frame. `urlTab` keeps the tab in ?tab= (Work page).
  */
 const REEL_SIZES = "(max-width: 900px) 33vw, 360px";
@@ -166,6 +172,7 @@ export function FormatGallery({
         const p = m.play;
         const onOpen = slide
           ? () => {
+              if (!matchMedia(PHONE).matches) return false;
               // By id: `slide` is a fresh object, so indexOf(slide) was always -1 (42f5f1a).
               setViewer({
                 slides: videos,
@@ -203,9 +210,16 @@ export function FormatGallery({
               corners={false}
               title={m.title}
               sizes={layout.sizes}
-              play={slide ? "icon" : undefined}
+              play={p?.type === "file" || p?.type === "embed" ? "icon" : undefined}
             >
-              {m.play && <MediaOpen play={m.play} onOpen={onOpen} />}
+              {p && (
+                <MediaOpen
+                  play={p}
+                  onOpen={onOpen}
+                  inlineOnly={p.type === "embed"}
+                  hoverPlay={isShort(m)}
+                />
+              )}
             </MediaFrame>
             {m.instagramLink && (
               <a

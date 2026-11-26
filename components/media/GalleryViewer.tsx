@@ -1,10 +1,17 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { ViewerBoundary } from "./ViewerBoundary";
 import { useModalHistory } from "./useModalHistory";
-import { useSound } from "./sound";
+import { playVideo } from "./sound";
 import { VideoControls } from "./VideoControls";
 
 export type Slide = {
@@ -29,8 +36,12 @@ const IDLE_MS = 2000;
  * The full-screen viewer behind portfolio grids (owner, 26 Nov 2026): one item at a time on
  * black, in its own ratio (9:16 fits the height, 16:9 the width), opened by a tap so it plays
  * with sound. Swipe left/right (or the arrows, or ←/→) for the previous/next item, swipe down,
- * ×, Escape or the browser's Back to close. Only the current item is mounted, so moving on
- * stops the last one; the next item's poster is preloaded.
+ * ×, Escape or the browser's Back to close. Phones only (FormatGallery); reels and AI avatars,
+ * never long-form.
+ * Sound follows the one site-wide setting (./sound). Videos share ONE <video> element whose src
+ * is swapped inside the tap/swipe/arrow handler, so iOS keeps the gesture's permission for sound
+ * from item to item; if a browser still refuses, it plays muted with "Tap for sound". YouTube
+ * embeds and photos mount per item. The next item's poster is preloaded.
  */
 export function GalleryViewer({
   slides,
@@ -50,7 +61,39 @@ export function GalleryViewer({
   const touch = useRef<{ x: number; y: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const slide = slides[at];
+  const vid = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   useModalHistory(onClose);
+
+  /** Shows item i in the shared video element (or stops it); called inside the gesture. */
+  const show = useCallback(
+    (i: number) => {
+      const s = slides[i];
+      const v = vid.current;
+      if (!v) return;
+      if (s?.type !== "file" || !s.src) return void v.pause();
+      if (v.getAttribute("src") !== s.src) {
+        v.poster = s.poster ?? "";
+        v.src = s.src;
+      }
+      void playVideo(v);
+    },
+    [slides],
+  );
+
+  // The opening tap: React runs layout effects of a click's update in the same task, so play()
+  // here still counts as the tap (the viewer isn't lazy-loaded for this reason).
+  useLayoutEffect(() => {
+    show(at);
+    const v = vid.current;
+    return () => {
+      if (!v) return;
+      v.pause();
+      v.removeAttribute("src");
+      v.load();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the item it opened on
+  }, []);
 
   const wake = useCallback(() => {
     setIdle(false);
@@ -58,10 +101,12 @@ export function GalleryViewer({
     timer.current = setTimeout(() => setIdle(true), IDLE_MS);
   }, []);
 
-  const go = useCallback(
-    (d: number) => setAt((i) => Math.min(slides.length - 1, Math.max(0, i + d))),
-    [slides.length],
-  );
+  const go = (d: number) => {
+    const i = Math.min(slides.length - 1, Math.max(0, at + d));
+    if (i === at) return;
+    show(i);
+    setAt(i);
+  };
 
   useEffect(() => {
     const d = ref.current;
@@ -129,15 +174,31 @@ export function GalleryViewer({
       </button>
 
       <div className="gv-stage">
-        {slide ? (
+        {/* The one video element, kept across items (see above). */}
+        <div className="gv-box" style={box} hidden={slide?.type !== "file"}>
+          <video
+            ref={vid}
+            playsInline
+            loop
+            preload="auto"
+            onError={() => slide && setFailed(slide.key)}
+            onClick={(e) => {
+              const v = e.currentTarget;
+              if (v.paused) void playVideo(v);
+              else v.pause();
+            }}
+          />
+          <VideoControls video={vid} />
+          {slide && failed === slide.key && <Unplayable slide={slide} />}
+        </div>
+        {slide && slide.type !== "file" && (
           <div className="gv-box" style={box} key={slide.key}>
             <ViewerBoundary key={slide.key} fallback={<Unplayable slide={slide} />}>
               <SlideMedia slide={slide} />
             </ViewerBoundary>
           </div>
-        ) : (
-          <p className="gv-fail">Nothing to show here.</p>
         )}
+        {!slide && <p className="gv-fail">Nothing to show here.</p>}
       </div>
 
       {at > 0 && (
@@ -177,9 +238,7 @@ export function GalleryViewer({
 
 function SlideMedia({ slide }: { slide: Slide }) {
   if (!slide.src) return <Unplayable slide={slide} />;
-  return slide.type === "file" ? (
-    <SlideVideo src={slide.src} poster={slide.poster} />
-  ) : slide.type === "embed" ? (
+  return slide.type === "embed" ? (
     <iframe
       src={slide.src}
       title={slide.title}
@@ -213,44 +272,5 @@ function Unplayable({ slide }: { slide: Slide }) {
         </>
       )}
     </p>
-  );
-}
-
-/** Opened by a tap, so it plays with sound (unless turned off); falls back to muted. */
-function SlideVideo({ src, poster }: { src: string; poster?: string }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const sound = useSound();
-  const on = useRef(sound.on);
-  useEffect(() => {
-    const v = ref.current;
-    if (!v) return;
-    v.muted = !on.current;
-    v.play().catch(() => {
-      v.muted = true;
-      v.play().catch(() => {});
-    });
-    return () => {
-      v.pause();
-      v.removeAttribute("src");
-      v.load();
-    };
-  }, []);
-  return (
-    <>
-      <video
-        ref={ref}
-        src={src}
-        poster={poster}
-        playsInline
-        loop
-        preload="auto"
-        onClick={(e) => {
-          const v = e.currentTarget;
-          if (v.paused) v.play().catch(() => {});
-          else v.pause();
-        }}
-      />
-      <VideoControls video={ref} />
-    </>
   );
 }

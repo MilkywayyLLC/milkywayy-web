@@ -30,6 +30,7 @@ export function VideoControls({ video }: { video: RefObject<HTMLVideoElement | n
   const [t, setT] = useState(0);
   const [d, setD] = useState(0);
   const [muted, setMuted] = useState(true);
+  const [playing, setPlaying] = useState(false);
   const sound = useSound();
 
   useEffect(() => {
@@ -46,8 +47,10 @@ export function VideoControls({ video }: { video: RefObject<HTMLVideoElement | n
       setD(v.duration);
     };
     const vol = () => setMuted(v.muted);
+    const run = () => setPlaying(!v.paused);
     time();
     vol();
+    run();
     wake();
     const on: [EventTarget, string, () => void][] = [
       [v, "timeupdate", time],
@@ -55,6 +58,8 @@ export function VideoControls({ video }: { video: RefObject<HTMLVideoElement | n
       [v, "durationchange", time],
       [v, "volumechange", vol],
       [v, "play", wake],
+      [v, "play", run],
+      [v, "pause", run],
       [host, "pointermove", wake],
       [host, "pointerdown", wake],
       [host, "focusin", wake],
@@ -67,6 +72,7 @@ export function VideoControls({ video }: { video: RefObject<HTMLVideoElement | n
   }, [video]);
 
   // The shared state follows the speaker anywhere on the site.
+  // (Turning it on can still be refused without a tap: that shows "Tap for sound".)
   useEffect(() => {
     if (video.current) muteTo(video.current, !sound.on);
   }, [sound.on, video]);
@@ -89,18 +95,19 @@ export function VideoControls({ video }: { video: RefObject<HTMLVideoElement | n
       <button
         type="button"
         className="vc-snd"
-        aria-label={muted ? "Turn sound on" : "Turn sound off"}
-        aria-pressed={!muted}
+        aria-label={sound.on ? "Turn sound off" : "Turn sound on"}
+        aria-pressed={sound.on}
         onClick={() => {
+          // The speaker shows and sets the one site-wide setting (./sound).
           const v = video.current;
-          if (!v) return;
-          muteTo(v, !v.muted);
-          setSoundOn(!v.muted);
+          const next = !sound.on;
+          setSoundOn(next);
+          if (v) muteTo(v, !next);
         }}
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
           <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" fill="currentColor" />
-          {muted ? (
+          {!sound.on ? (
             <path
               d="m16 9.5 5 5m0-5-5 5"
               stroke="currentColor"
@@ -117,6 +124,18 @@ export function VideoControls({ video }: { video: RefObject<HTMLVideoElement | n
           )}
         </svg>
       </button>
+      {sound.on && muted && playing && (
+        <button
+          type="button"
+          className="vc-chip"
+          onClick={() => {
+            const v = video.current;
+            if (v) muteTo(v, false);
+          }}
+        >
+          Tap for sound
+        </button>
+      )}
       <div className="vc-bar">
         <span className="vc-time">{clock(t)}</span>
         <div

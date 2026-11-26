@@ -34,7 +34,7 @@ let stopLast: (() => void) | null = null;
 
 /**
  * The control over a MediaFrame card, the one player for the whole site. Our own videos play in
- * the card: a click or tap plays and pauses (no hover-play). Started by a click they play with
+ * the card: a click or tap plays and pauses (grids add hover-play for a mouse, `hoverPlay`). Started by a click they play with
  * sound unless the visitor turned it off with the speaker (shared state, ./sound); the controls
  * (speaker, scrubbable progress bar, elapsed time) are VideoControls. YouTube/Vimeo load their
  * iframe in the card on click (modal when the card is under 480px wide) and keep their own UI.
@@ -49,11 +49,17 @@ export function MediaOpen({
   play,
   ambient,
   onOpen,
+  inlineOnly,
+  hoverPlay,
 }: {
   play: Playable;
   ambient?: boolean;
   /** Takes over the click (e.g. a grid's full-screen viewer); return true when it did. */
   onOpen?: () => boolean;
+  /** YouTube/Vimeo always load in the card, however narrow (portfolio grids, 26 Nov 2026). */
+  inlineOnly?: boolean;
+  /** Our own video plays while a mouse is over the card (desktop/tablet ≥ 768px only). */
+  hoverPlay?: boolean;
 }) {
   const [modal, setModal] = useState(false);
   const [inline, setInline] = useState(false);
@@ -115,13 +121,21 @@ export function MediaOpen({
     setWant((w) => !w);
   };
 
+  // Mouse hover on a desktop/tablet-width screen; touch and phones never hover-play.
+  const hover = (pointerType: string) =>
+    !!hoverPlay &&
+    play.type === "file" &&
+    !background &&
+    pointerType === "mouse" &&
+    matchMedia("(min-width: 768px)").matches;
+
   const open = () => {
     if (onOpen?.()) return;
     const width = btn.current?.parentElement?.clientWidth ?? 0;
     if (play.type === "photos") return setModal(true);
     if (play.type === "file") return toggle();
     if (play.type === "tour" && matchMedia("(max-width: 767px)").matches) return setModal(true);
-    if (width < INLINE_MIN) return setModal(true);
+    if (width < INLINE_MIN && !(inlineOnly && play.type === "embed")) return setModal(true);
     setInline(true);
   };
 
@@ -164,7 +178,15 @@ export function MediaOpen({
           onPause={() => !background && setWant(false)}
         />
       )}
-      <div className="fr-hit">
+      <div
+        className="fr-hit"
+        onPointerEnter={(e) => {
+          if (!hover(e.pointerType)) return;
+          setMounted(true);
+          setWant(true);
+        }}
+        onPointerLeave={(e) => hover(e.pointerType) && setWant(false)}
+      >
         <button
           ref={btn}
           type="button"
