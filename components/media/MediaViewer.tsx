@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { getImageProps } from "next/image";
 import { useEffect, useRef } from "react";
 import type { Playable } from "@/lib/playable";
+import { useModalHistory } from "./useModalHistory";
 import { useSound } from "./sound";
 import { VideoControls } from "./VideoControls";
 
@@ -63,15 +64,11 @@ function Player({
     onClose();
   };
 
+  // Back closes it too; the page behind stays put (./useModalHistory).
+  useModalHistory(onClose);
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
-    const html = document.documentElement;
-    const was = html.style.overflow;
-    html.style.overflow = "hidden";
-    return () => {
-      html.style.overflow = was;
-    };
   }, []);
 
   const label = play.title;
@@ -113,7 +110,7 @@ function Player({
               src={play.src}
               href={play.href}
               title={`${play.title}, 360 tour`}
-              allow="fullscreen; xr-spatial-tracking; gyroscope; accelerometer; magnetometer"
+              allow="fullscreen; xr-spatial-tracking; gyroscope; accelerometer; magnetometer; autoplay"
             />
           </div>
           <a className="mv-out" href={play.href} target="_blank" rel="noopener noreferrer">

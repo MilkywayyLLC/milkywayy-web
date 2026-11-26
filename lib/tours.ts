@@ -11,6 +11,7 @@ export const TOUR_HINT = "Matterport, Panoee or Kuula link";
 /** Hosts the site may frame (next.config.ts frame-src). */
 export const TOUR_FRAME_HOSTS = [
   "https://my.matterport.com",
+  "https://*.matterport.com",
   "https://panoee.com",
   "https://*.panoee.com",
   "https://tour.panoee.net",

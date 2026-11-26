@@ -1,6 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import type { Slide } from "@/components/media/GalleryViewer";
 import { MediaFrame } from "@/components/media/MediaFrame";
 import { MediaOpen } from "@/components/media/MediaOpen";
 import { Tabs } from "@/components/ui/Tabs";
@@ -9,6 +11,37 @@ import type { Shown } from "@/lib/playable";
 import { inTab, TAB_LABEL, type GalleryTab } from "@/lib/gallery-tabs";
 
 export type { GalleryTab };
+
+// The full-screen viewer loads only when someone opens a card.
+const GalleryViewer = dynamic(
+  () => import("@/components/media/GalleryViewer").then((m) => m.GalleryViewer),
+  { ssr: false },
+);
+
+/** The tab in the address bar (?tab=reels), so Back returns to it. */
+const TAB_PARAM: Record<GalleryTab, string> = {
+  photo: "photos",
+  reel: "reels",
+  "long-form": "long-form",
+  "360": "tours",
+  "ai-avatar": "avatars",
+};
+const PHONE = "(max-width: 767px)";
+
+/** A grid item's video as a viewer slide (our files and YouTube/Vimeo; Instagram reels play as files). */
+function videoSlide(m: Shown): Slide | null {
+  const p = m.play;
+  if (p?.type !== "file" && p?.type !== "embed") return null;
+  return {
+    key: m.id,
+    title: m.title,
+    type: p.type,
+    src: p.src,
+    ratio: p.ratio,
+    poster: p.type === "file" ? (p.poster ?? m.media.src) : m.media.src,
+    instagram: m.instagramLink,
+  };
+}
 
 type Layout = {
   kind: MediaKind;
@@ -31,6 +64,10 @@ type Layout = {
  *   of photos or one row of reels, or one 360 tour and a half; "See more" scrolls inside it (and hands the wheel
  *   back to the page at either end); the page doesn't grow.
  * Tabs without items are hidden.
+ * Videos (reels, AI avatars, long-form) open the full-screen viewer on every screen size, with
+ * previous/next through the tab's videos; on phones nothing plays in the card. Photo sets open
+ * the same viewer on phones (swipe between the photos) and the zoom viewer on larger screens.
+ * 360 tours keep their own modal / in-card frame. `urlTab` keeps the tab in ?tab= (Work page).
  */
 const REEL_SIZES = "(max-width: 900px) 33vw, 360px";
 const LAYOUTS: Record<"page" | "window", Record<GalleryTab, Layout>> = {
@@ -66,17 +103,40 @@ export function FormatGallery({
   tabs = ["photo", "reel", "long-form", "ai-avatar"],
   label = "Work by format",
   variant = "page",
+  urlTab,
 }: {
   items: Shown[];
   tabs?: GalleryTab[];
   label?: string;
   variant?: "page" | "window";
+  urlTab?: boolean;
 }) {
   const uid = useId();
   const present = tabs.filter((t) => items.some((i) => inTab(t, i)));
-  const [tab, setTab] = useState<GalleryTab>(present[0] ?? "photo");
+  const [tab, setTabState] = useState<GalleryTab>(present[0] ?? "photo");
+  const [viewer, setViewer] = useState<{ slides: Slide[]; start: number } | null>(null);
+  const presentKey = present.join();
+
+  // Open on the tab in the address bar (after hydration, so server and client agree first).
+  useEffect(() => {
+    if (!urlTab) return;
+    const want = new URLSearchParams(location.search).get("tab");
+    const t = (Object.keys(TAB_PARAM) as GalleryTab[]).find((k) => TAB_PARAM[k] === want);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from the URL on mount
+    if (t && presentKey.split(",").includes(t)) setTabState(t);
+  }, [urlTab, presentKey]);
+
+  const setTab = (t: GalleryTab) => {
+    setTabState(t);
+    if (!urlTab) return;
+    const u = new URL(location.href);
+    u.searchParams.set("tab", TAB_PARAM[t]);
+    history.replaceState(history.state, "", u);
+  };
+
   if (!present.length) return null;
   const shown = items.filter((i) => inTab(tab, i));
+  const videos = shown.map(videoSlide).filter((x): x is Slide => !!x);
   const layout = LAYOUTS[variant][tab];
   const [c, ct, cp] = layout.cols;
 
@@ -91,6 +151,31 @@ export function FormatGallery({
     >
       {shown.map((m) => {
         const kind = kindOf(m);
+        const slide = videoSlide(m);
+        const p = m.play;
+        const onOpen = slide
+          ? () => {
+              setViewer({ slides: videos, start: videos.indexOf(slide) });
+              return true;
+            }
+          : p?.type === "photos"
+            ? () => {
+                if (!matchMedia(PHONE).matches) return false;
+                setViewer({
+                  start: 0,
+                  slides: p.photos.map((ph, i) => ({
+                    key: `${m.id}-${i}`,
+                    title: m.title,
+                    type: "photo",
+                    src: ph.src,
+                    alt: ph.alt,
+                    ratio: "3 / 2",
+                    instagram: m.instagramLink,
+                  })),
+                });
+                return true;
+              }
+            : undefined;
         return (
           <figure key={m.id} data-kind={kind}>
             <MediaFrame
@@ -100,8 +185,9 @@ export function FormatGallery({
               corners={false}
               title={m.title}
               sizes={layout.sizes}
+              play={slide ? "icon" : undefined}
             >
-              {m.play && <MediaOpen play={m.play} />}
+              {m.play && <MediaOpen play={m.play} onOpen={onOpen} />}
             </MediaFrame>
             {m.instagramLink && (
               <a
@@ -136,6 +222,13 @@ export function FormatGallery({
         </Window>
       ) : (
         grid
+      )}
+      {viewer && (
+        <GalleryViewer
+          slides={viewer.slides}
+          start={viewer.start}
+          onClose={() => setViewer(null)}
+        />
       )}
     </div>
   );

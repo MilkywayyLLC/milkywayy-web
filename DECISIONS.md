@@ -745,3 +745,10 @@ Style tokens (booking page, `.bkp` in portal.css; reuse these, nothing else):
 - **Reel YouTube links** now accept any YouTube URL format, not only shorts/youtu.be. Vimeo unlisted links (vimeo.com/ID/HASH) now pass the hash to the player.
 - **CSP img-src not added.** The site's CSP only sets `frame-src`, so images aren't restricted and i.ytimg.com / i.vimeocdn.com already load. Adding an `img-src` would block every other image host (Stripe, Cal.com, maps). Both hosts are in `images.remotePatterns` for next/image.
 - **Title prefill:** pasting a new link fills an empty Title from YouTube/Vimeo oEmbed (server-side). The link already saved when the editor opens doesn't.
+
+## 26 Nov 2026 — portfolio viewer on phones, 360 tour modal fix
+
+- **One full-screen viewer** (`components/media/GalleryViewer`) for every portfolio grid (FormatGallery: Work, Property shoots, Post-production). Videos open it on all screen sizes, so cards no longer play inline anywhere, desktop included: the brief asked for the click to open the viewer for consistency. Photo sets open it on phones only; larger screens keep the zoom viewer. The home hero and service-row players are unchanged.
+- **Back closes modals:** the viewer and the video/tour modal push a history entry on open (`useModalHistory`) and pin the body so the scroll position comes back.
+- **360 dark modal on iPhone:** neither Panoee nor Matterport sends X-Frame-Options or frame-ancestors, and frame-src already listed them (`*.matterport.com` added). The cause was layout: on phones the stage had no ratio and `height:100%` in a centred grid row, which iOS Safari resolves to 0 when all children are absolute. It now has an explicit height (100dvh minus header, footer and safe areas). No provider refuses embedding, so there's no new-tab shortcut; the 20s "Open in new tab" fallback and "Open full screen ↗" stay.
+- **Work tabs in the URL:** `?tab=photos|reels|long-form|tours|avatars`, replaced (not pushed) on change, read after hydration.

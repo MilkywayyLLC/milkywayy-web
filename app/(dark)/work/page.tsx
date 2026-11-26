@@ -32,7 +32,7 @@ export default async function WorkPage() {
           {hasSamples && (
             <SampleLabel className="mb-4">Placeholder work · real projects go here</SampleLabel>
           )}
-          <FormatGallery items={items} tabs={WORK_TABS} label="Work by format" />
+          <FormatGallery items={items} tabs={WORK_TABS} label="Work by format" urlTab />
         </div>
       </section>
 

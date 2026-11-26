@@ -45,7 +45,16 @@ let stopLast: (() => void) | null = null;
  * on a loop over the poster, with no controls, unless the visitor prefers reduced motion. A
  * click then takes over as above: from the start, with sound, and the controls appear.
  */
-export function MediaOpen({ play, ambient }: { play: Playable; ambient?: boolean }) {
+export function MediaOpen({
+  play,
+  ambient,
+  onOpen,
+}: {
+  play: Playable;
+  ambient?: boolean;
+  /** Takes over the click (e.g. a grid's full-screen viewer); return true when it did. */
+  onOpen?: () => boolean;
+}) {
   const [modal, setModal] = useState(false);
   const [inline, setInline] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -107,6 +116,7 @@ export function MediaOpen({ play, ambient }: { play: Playable; ambient?: boolean
   };
 
   const open = () => {
+    if (onOpen?.()) return;
     const width = btn.current?.parentElement?.clientWidth ?? 0;
     if (play.type === "photos") return setModal(true);
     if (play.type === "file") return toggle();
@@ -122,7 +132,7 @@ export function MediaOpen({ play, ambient }: { play: Playable; ambient?: boolean
         src={play.src}
         href={play.href}
         title={play.title}
-        allow="fullscreen; xr-spatial-tracking; gyroscope; accelerometer"
+        allow="fullscreen; xr-spatial-tracking; gyroscope; accelerometer; autoplay"
       />
     );
 
@@ -160,8 +170,8 @@ export function MediaOpen({ play, ambient }: { play: Playable; ambient?: boolean
           type="button"
           className={play.type === "photos" ? "fr-open" : "fr-open play-btn"}
           aria-label={`${LABEL[play.type]}: ${play.title}`}
-          aria-haspopup={play.type === "file" ? undefined : "dialog"}
-          aria-pressed={play.type === "file" ? want : undefined}
+          aria-haspopup={play.type === "file" && !onOpen ? undefined : "dialog"}
+          aria-pressed={play.type === "file" && !onOpen ? want : undefined}
           onClick={open}
         />
         {play.type === "file" && mounted && !background && <VideoControls video={vid} />}
