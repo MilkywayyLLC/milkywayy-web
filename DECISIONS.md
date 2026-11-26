@@ -752,3 +752,9 @@ Style tokens (booking page, `.bkp` in portal.css; reuse these, nothing else):
 - **Back closes modals:** the viewer and the video/tour modal push a history entry on open (`useModalHistory`) and pin the body so the scroll position comes back.
 - **360 dark modal on iPhone:** neither Panoee nor Matterport sends X-Frame-Options or frame-ancestors, and frame-src already listed them (`*.matterport.com` added). The cause was layout: on phones the stage had no ratio and `height:100%` in a centred grid row, which iOS Safari resolves to 0 when all children are absolute. It now has an explicit height (100dvh minus header, footer and safe areas). No provider refuses embedding, so there's no new-tab shortcut; the 20s "Open in new tab" fallback and "Open full screen ↗" stay.
 - **Work tabs in the URL:** `?tab=photos|reels|long-form|tours|avatars`, replaced (not pushed) on change, read after hydration.
+
+## 26 Nov 2026 — fix: viewer crashed /work (from 42f5f1a)
+
+- **Root cause:** the viewer's start index was `videos.indexOf(slide)`, but `slide` was a fresh object, so it was always -1. The viewer rendered nothing and its mount effect read `.open` on a null dialog ref; the error reached Next's error boundary and replaced the page. Now looked up by item id, the start is clamped, and the effect tolerates a missing dialog.
+- **Defensive:** the viewer has its own error boundary (the page stays up if it fails), and each item has one showing "This video couldn't load · Open ↗" (YouTube/Vimeo page or the file).
+- **360 tours and Back:** a Panoee tour adds two history entries of its own once it loads, so the browser's Back first steps back inside the tour, and the modal only closes with × or Esc. Closing now also steps over those entries, so one Back afterwards leaves the page as expected. A cross-origin frame's history can't be blocked.

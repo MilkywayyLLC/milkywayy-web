@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { ViewerBoundary } from "./ViewerBoundary";
 import { useModalHistory } from "./useModalHistory";
 import { useSound } from "./sound";
 import { VideoControls } from "./VideoControls";
@@ -17,6 +18,8 @@ export type Slide = {
   poster?: string;
   alt?: string;
   instagram?: string;
+  /** Where "Open ↗" goes when the item can't play here. */
+  href?: string;
 };
 
 /** Touch screens: the arrows fade after this long without a tap. */
@@ -38,7 +41,10 @@ export function GalleryViewer({
   start: number;
   onClose: () => void;
 }) {
-  const [at, setAt] = useState(start);
+  // A start outside the list (shouldn't happen) opens the first item rather than nothing.
+  const [at, setAt] = useState(() =>
+    Number.isInteger(start) && start >= 0 && start < slides.length ? start : 0,
+  );
   const [idle, setIdle] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -58,9 +64,9 @@ export function GalleryViewer({
   );
 
   useEffect(() => {
-    const d = ref.current!;
+    const d = ref.current;
     const opener = document.activeElement as HTMLElement | null;
-    if (!d.open) d.showModal();
+    if (d && !d.open) d.showModal();
     // Arrows start shown; on touch screens they fade after IDLE_MS (wake() brings them back).
     timer.current = setTimeout(() => setIdle(true), IDLE_MS);
     const t = timer;
@@ -78,15 +84,16 @@ export function GalleryViewer({
     if (src) new window.Image().src = src;
   }, [at, slides]);
 
-  if (!slide) return null;
-  const [w, h] = slide.ratio.split("/").map((n) => Number(n.trim()) || 1);
+  const [w, h] = String(slide?.ratio ?? "16 / 9")
+    .split("/")
+    .map((n) => Number(n.trim()) || 1);
   const box = { "--rw": w, "--rh": h, aspectRatio: `${w} / ${h}` } as CSSProperties;
 
   return (
     <dialog
       ref={ref}
       className={idle ? "gv idle" : "gv"}
-      aria-label={slide.title}
+      aria-label={slide?.title ?? "Viewer"}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -122,27 +129,15 @@ export function GalleryViewer({
       </button>
 
       <div className="gv-stage">
-        <div className="gv-box" style={box} key={slide.key}>
-          {slide.type === "file" ? (
-            <SlideVideo src={slide.src} poster={slide.poster} />
-          ) : slide.type === "embed" ? (
-            <iframe
-              src={slide.src}
-              title={slide.title}
-              allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
-              allowFullScreen
-            />
-          ) : (
-            <Image
-              src={slide.src}
-              alt={slide.alt || slide.title}
-              fill
-              sizes="100vw"
-              priority
-              style={{ objectFit: "contain" }}
-            />
-          )}
-        </div>
+        {slide ? (
+          <div className="gv-box" style={box} key={slide.key}>
+            <ViewerBoundary key={slide.key} fallback={<Unplayable slide={slide} />}>
+              <SlideMedia slide={slide} />
+            </ViewerBoundary>
+          </div>
+        ) : (
+          <p className="gv-fail">Nothing to show here.</p>
+        )}
       </div>
 
       {at > 0 && (
@@ -166,17 +161,58 @@ export function GalleryViewer({
       )}
 
       <div className="gv-cap">
-        <span className="gv-title">{slide.title}</span>
+        <span className="gv-title">{slide?.title}</span>
         <span className="gv-count" aria-live="polite">
           {at + 1} / {slides.length}
         </span>
-        {slide.instagram && (
+        {slide?.instagram && (
           <a href={slide.instagram} target="_blank" rel="noopener noreferrer" className="gv-ig">
             View on Instagram ↗
           </a>
         )}
       </div>
     </dialog>
+  );
+}
+
+function SlideMedia({ slide }: { slide: Slide }) {
+  if (!slide.src) return <Unplayable slide={slide} />;
+  return slide.type === "file" ? (
+    <SlideVideo src={slide.src} poster={slide.poster} />
+  ) : slide.type === "embed" ? (
+    <iframe
+      src={slide.src}
+      title={slide.title}
+      allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
+      allowFullScreen
+    />
+  ) : (
+    <Image
+      src={slide.src}
+      alt={slide.alt || slide.title}
+      fill
+      sizes="100vw"
+      priority
+      style={{ objectFit: "contain" }}
+    />
+  );
+}
+
+/** Shown in place of an item that can't render: "This video couldn't load · Open ↗". */
+function Unplayable({ slide }: { slide: Slide }) {
+  const href = slide.href ?? slide.src;
+  return (
+    <p className="gv-fail" role="status">
+      This {slide.type === "photo" ? "photo" : "video"} couldn’t load
+      {href && (
+        <>
+          {" · "}
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            Open ↗
+          </a>
+        </>
+      )}
+    </p>
   );
 }
 

@@ -5410,3 +5410,24 @@
     }
   }
 }
+
+@layer components {
+  .gv-fail {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 16px;
+    text-align: center;
+    font: 500 13px/1.5 var(--font-mono);
+    letter-spacing: 0.04em;
+    color: rgba(245, 244, 240, 0.8);
+  }
+  .gv-stage > .gv-fail {
+    position: static;
+  }
+  .gv-fail a {
+    color: var(--champagne);
+    text-underline-offset: 3px;
+  }
+}

@@ -12,6 +12,8 @@ import { inTab, TAB_LABEL, type GalleryTab } from "@/lib/gallery-tabs";
 
 export type { GalleryTab };
 
+import { ViewerBoundary } from "@/components/media/ViewerBoundary";
+
 // The full-screen viewer loads only when someone opens a card.
 const GalleryViewer = dynamic(
   () => import("@/components/media/GalleryViewer").then((m) => m.GalleryViewer),
@@ -28,6 +30,14 @@ const TAB_PARAM: Record<GalleryTab, string> = {
 };
 const PHONE = "(max-width: 767px)";
 
+/** The page to open when an embed can't play here: the video's own YouTube/Vimeo page. */
+function watchUrl(embed: string) {
+  const yt = embed.match(/youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/);
+  if (yt) return `https://www.youtube.com/watch?v=${yt[1]}`;
+  const vimeo = embed.match(/player\.vimeo\.com\/video\/(\d+)/);
+  return vimeo ? `https://vimeo.com/${vimeo[1]}` : embed;
+}
+
 /** A grid item's video as a viewer slide (our files and YouTube/Vimeo; Instagram reels play as files). */
 function videoSlide(m: Shown): Slide | null {
   const p = m.play;
@@ -38,8 +48,9 @@ function videoSlide(m: Shown): Slide | null {
     type: p.type,
     src: p.src,
     ratio: p.ratio,
-    poster: p.type === "file" ? (p.poster ?? m.media.src) : m.media.src,
+    poster: p.type === "file" ? (p.poster ?? m.media?.src) : m.media?.src,
     instagram: m.instagramLink,
+    href: p.type === "embed" ? watchUrl(p.src) : p.src,
   };
 }
 
@@ -155,7 +166,14 @@ export function FormatGallery({
         const p = m.play;
         const onOpen = slide
           ? () => {
-              setViewer({ slides: videos, start: videos.indexOf(slide) });
+              // By id: `slide` is a fresh object, so indexOf(slide) was always -1 (42f5f1a).
+              setViewer({
+                slides: videos,
+                start: Math.max(
+                  0,
+                  videos.findIndex((v) => v.key === slide.key),
+                ),
+              });
               return true;
             }
           : p?.type === "photos"
@@ -224,11 +242,14 @@ export function FormatGallery({
         grid
       )}
       {viewer && (
-        <GalleryViewer
-          slides={viewer.slides}
-          start={viewer.start}
-          onClose={() => setViewer(null)}
-        />
+        // If the viewer itself fails, the page stays up and the viewer just doesn't open.
+        <ViewerBoundary fallback={null}>
+          <GalleryViewer
+            slides={viewer.slides}
+            start={viewer.start}
+            onClose={() => setViewer(null)}
+          />
+        </ViewerBoundary>
       )}
     </div>
   );

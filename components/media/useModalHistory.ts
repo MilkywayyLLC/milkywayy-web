@@ -18,6 +18,8 @@ export function useModalHistory(onClose: () => void) {
     const token = Math.random().toString(36).slice(2);
     let popped = false;
     history.pushState({ ...history.state, mvModal: token }, "", location.href);
+    // An embed (e.g. a Panoee tour) can add entries of its own while the modal is open.
+    const length = history.length;
     const onPop = () => {
       popped = true;
       close.current();
@@ -39,7 +41,9 @@ export function useModalHistory(onClose: () => void) {
       Object.assign(body, was);
       scrollTo(0, y);
       // Closed by ×, Escape or a swipe: take our history entry back off (only if it's still ours).
-      if (!popped && history.state?.mvModal === token) history.back();
+      // Also steps over entries an embed added, so the next Back leaves the page as expected.
+      if (!popped && history.state?.mvModal === token)
+        history.go(-(1 + Math.max(0, history.length - length)));
     };
   }, []);
 }

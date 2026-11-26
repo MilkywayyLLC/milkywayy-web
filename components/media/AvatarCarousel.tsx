@@ -174,7 +174,8 @@ export function AvatarCarousel({
                 if (dragged.current) return void (dragged.current = false);
                 if (Math.abs(off) > 2) return;
                 if (off) go(off);
-                else if (pick && (!held || ended)) choose(); // centre card: play it in place
+                else if (pick && (!held || ended))
+                  choose(); // centre card: play it in place
                 else if (!pick && !sounded) {
                   // The muted loop becomes a normal player: from the start, with sound.
                   choose();
