@@ -4,6 +4,8 @@ import { adminOrThrow } from "@/lib/admin/auth";
 import { storeImage, type Stored } from "@/lib/admin/store-image";
 import { matchReel, reelMedia, type ReelMatch } from "@/lib/instagram";
 import { presign, r2Ready } from "@/lib/r2";
+import { VIDEO_LINK_UNREAD } from "@/lib/video";
+import { resolveVideo } from "@/lib/video-thumbs";
 import { LONG_VIDEO_MAX_BYTES } from "@/lib/video-compress";
 
 /**
@@ -66,4 +68,24 @@ export async function importInstagramCover(
   if (!res?.ok) return { ok: false, error: "Couldn’t download the cover from Instagram." };
   const r = await storeImage(db, Buffer.from(await res.arrayBuffer()), "an Instagram reel cover");
   return "error" in r ? { ok: false, error: r.error } : { ok: true, ...r };
+}
+
+/**
+ * A pasted YouTube/Vimeo link's thumbnail and title, for the live preview under the link and for
+ * prefilling an empty Title (owner, 26 Nov 2026). The save resolves the thumbnail again.
+ */
+export async function lookupVideoLink(
+  url: string,
+): Promise<
+  | { ok: true; provider: "youtube" | "vimeo"; thumbnail: string | null; title?: string }
+  | { ok: false; error: string }
+> {
+  try {
+    await adminOrThrow();
+  } catch {
+    return { ok: false, error: "Sign in again." };
+  }
+  const r = await resolveVideo(url, { title: true }).catch(() => null);
+  if (!r) return { ok: false, error: VIDEO_LINK_UNREAD };
+  return { ok: true, provider: r.provider, thumbnail: r.thumbnail, title: r.title };
 }

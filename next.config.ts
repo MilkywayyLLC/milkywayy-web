@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import { TOUR_FRAME_HOSTS } from "./lib/tours";
-import { VIDEO_FRAME_HOSTS } from "./lib/video";
+import { VIDEO_FRAME_HOSTS, VIDEO_THUMB_HOSTS } from "./lib/video";
 
 const indexable = process.env.NEXT_PUBLIC_SITE_ENV === "production";
 
@@ -10,9 +10,13 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
     // Images uploaded in the admin (Supabase Storage, public `media` bucket).
-    remotePatterns: process.env.NEXT_PUBLIC_SUPABASE_URL
-      ? [new URL(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/media/**`)]
-      : [],
+    // Plus YouTube/Vimeo auto thumbnails of portfolio link videos (lib/video-thumbs).
+    remotePatterns: [
+      ...(process.env.NEXT_PUBLIC_SUPABASE_URL
+        ? [new URL(`${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/media/**`)]
+        : []),
+      ...VIDEO_THUMB_HOSTS.map((hostname) => ({ protocol: "https" as const, hostname })),
+    ],
   },
   async redirects() {
     // Property shoots and the booking builder merged into /property-shoots (owner, 1 Oct 2026).

@@ -2,7 +2,7 @@ import type { Media, PortfolioItem } from "@/content/types";
 import { instagramShortcode, isInstagramUrl } from "@/lib/instagram-link";
 import { isFileVideo, kindOf } from "@/lib/media-config";
 import { tourEmbed } from "@/lib/tours";
-import { embedUrl, VIDEO_REFUSED, youtubeShort } from "@/lib/video";
+import { embedUrl, parseVideoLink, VIDEO_LINK_UNREAD, VIDEO_REFUSED } from "@/lib/video";
 import { getPath, setPath, type Field } from "./fields";
 
 /**
@@ -99,7 +99,14 @@ export function portfolioMedia(
     if (m.focus) out.focus = m.focus;
   } else {
     const src = typeof m.src === "string" ? m.src.trim() : "";
-    if (!src && !m.placeholder) return { error: "Add the cover image." };
+    // A YouTube/Vimeo link's cover is optional: the site shows the video's own thumbnail
+    // (auto_thumbnail_url, resolved on save). Uploaded files still need one (owner, 26 Nov 2026).
+    const link = typeof m.video === "string" && !isFileVideo(m.video) ? m.video.trim() : "";
+    const autoCover =
+      (kind === "long-form" ||
+        ((kind === "reel" || kind === "ai-avatar") && m.source === "youtube")) &&
+      !!parseVideoLink(link);
+    if (!src && !m.placeholder && !autoCover) return { error: "Add the cover image." };
     if (src && !okImage(src))
       return { error: "Upload the cover image here (outside links aren't allowed)." };
     if (src) Object.assign(out, { src, width: num(m.width), height: num(m.height) });
@@ -119,8 +126,8 @@ export function portfolioMedia(
       out.source = source;
       if (source === "youtube") {
         const video = typeof m.video === "string" ? m.video.trim() : "";
-        if (!youtubeShort(video))
-          return { error: "Paste a YouTube link: youtube.com/shorts/… or youtu.be/…" };
+        if (!video) return { error: "Paste the YouTube link." };
+        if (parseVideoLink(video)?.provider !== "youtube") return { error: VIDEO_LINK_UNREAD };
         out.video = video;
       } else if (source === "instagram") {
         const url = String(m.instagram?.url ?? "").trim();
@@ -155,7 +162,8 @@ export function portfolioMedia(
         instagramUrl ||= video;
         video = "";
       }
-      if (video && !okVideo(video)) return { error: VIDEO_REFUSED };
+      if (video && !okVideo(video))
+        return { error: isFileVideo(video) ? VIDEO_REFUSED : VIDEO_LINK_UNREAD };
       if (video) out.video = video;
       // An uploaded file keeps its size and shape (orientation is read from it).
       if (video && isFileVideo(video) && m.file && typeof m.file === "object")
@@ -178,7 +186,8 @@ export function portfolioMedia(
     }
   }
 
-  const alt = String(m.alt ?? "").trim();
+  // Left empty, the alt text is the item's Title (owner, 26 Nov 2026).
+  const alt = (String(m.alt ?? "").trim() || String(row.title ?? "").trim()).slice(0, 160);
   if (!alt) return { error: "Describe the cover image (alt text) for people who can't see it." };
   if (alt.length > 160) return { error: "Keep the description under 160 characters." };
   out.alt = alt;

@@ -736,3 +736,12 @@ Style tokens (booking page, `.bkp` in portal.css; reuse these, nothing else):
 - **Billing line:** "Billed in USD or AED", because accounts only support those two currencies.
 - **Free test** keeps email required (owner): the test and the call invite go there. MW-1777 and MW-1779 are test data.
 
+
+## 26 Nov 2026 — auto thumbnails for YouTube/Vimeo portfolio videos (migration `20261126090000_portfolio_video_thumbnails`)
+
+- **Cover is optional for link videos** (long-form link, reel "YouTube link"). Uploaded video files still need one. A custom cover always wins; "Remove custom cover" goes back to the video's thumbnail.
+- **Stored on the item:** `video_provider`, `video_id`, `auto_thumbnail_url`, resolved on save (YouTube maxresdefault when wider than 120px, else hqdefault; Vimeo oEmbed at 1280 wide). The same link keeps its stored thumbnail, so re-saving doesn't call YouTube again. If YouTube/Vimeo can't be reached the item still saves.
+- **Site:** the row mapper (`lib/data/rows.ts`) uses the custom cover, else `auto_thumbnail_url`, else (YouTube link saved before the column existed) hqdefault.jpg, so every page that shows portfolio media gets it without per-component changes. Empty alt becomes the Title, on save and on the site.
+- **Reel YouTube links** now accept any YouTube URL format, not only shorts/youtu.be. Vimeo unlisted links (vimeo.com/ID/HASH) now pass the hash to the player.
+- **CSP img-src not added.** The site's CSP only sets `frame-src`, so images aren't restricted and i.ytimg.com / i.vimeocdn.com already load. Adding an `img-src` would block every other image host (Stripe, Cal.com, maps). Both hosts are in `images.remotePatterns` for next/image.
+- **Title prefill:** pasting a new link fills an empty Title from YouTube/Vimeo oEmbed (server-side). The link already saved when the editor opens doesn't.

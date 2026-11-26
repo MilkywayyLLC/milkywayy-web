@@ -4,6 +4,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { headers } from "next/headers";
 import type { Media, PropertyPricing } from "@/content/types";
 import { matchReel } from "@/lib/instagram";
+import { isFileVideo } from "@/lib/media-config";
+import { parseVideoLink } from "@/lib/video";
+import { resolveVideo } from "@/lib/video-thumbs";
 import { refresh } from "@/lib/data/refresh";
 import { ALL_TAGS } from "@/lib/data/tags";
 import { adminOrThrow } from "./auth";
@@ -97,13 +100,14 @@ export async function saveItem(
     if (Object.keys(errors).length) return { ok: false, errors };
     if (section.key === "portfolio") {
       await confirmReel(value);
+      Object.assign(value, await videoThumb(value, before));
       value.category_id = await categoryId(db, value.category_id as string);
     }
 
     // Only the editable columns (first segment of each field name); never id, order or extras.
     const columns = [...new Set(section.fields.map((f) => f.name.split(".")[0]))];
     // The old category/format columns stay in step with the media type (rollback safety).
-    if (section.key === "portfolio") columns.push("category", "format");
+    if (section.key === "portfolio") columns.push("category", "format", ...THUMB_COLUMNS);
     const row: Record<string, unknown> = Object.fromEntries(columns.map((c) => [c, value[c]]));
     if (publish !== undefined) row.published = publish;
 
@@ -167,16 +171,54 @@ export async function saveItem(
   }
 }
 
-/** The new media library columns before the migration has run: save without them. */
-const NEW_COLUMNS = ["media_type", "orientation", "category_id", "show_on_work"];
+/**
+ * Columns added by later migrations: until each has run, save without it (newest first, so a
+ * missing thumbnail column never drops the media library columns).
+ */
+const THUMB_COLUMNS = ["video_provider", "video_id", "auto_thumbnail_url"];
+const NEW_COLUMNS = [THUMB_COLUMNS, ["media_type", "orientation", "category_id", "show_on_work"]];
 async function write<R extends { error: { code?: string; message: string } | null }>(
   table: string,
   row: Record<string, unknown>,
   run: (row: Record<string, unknown>) => PromiseLike<R>,
 ): Promise<R> {
-  const r = await run(row);
-  if (table !== "portfolio_items" || r.error?.code !== "PGRST204") return r;
-  return run(Object.fromEntries(Object.entries(row).filter(([k]) => !NEW_COLUMNS.includes(k))));
+  let r = await run(row);
+  if (table !== "portfolio_items") return r;
+  const drop: string[] = [];
+  for (const cols of NEW_COLUMNS) {
+    if (r.error?.code !== "PGRST204") break;
+    drop.push(...cols);
+    r = await run(Object.fromEntries(Object.entries(row).filter(([k]) => !drop.includes(k))));
+  }
+  return r;
+}
+
+/**
+ * A YouTube/Vimeo video's auto thumbnail (owner, 26 Nov 2026), resolved here on save so pages
+ * never probe YouTube. The same link as before keeps its stored thumbnail; an uploaded file or no
+ * video clears all three columns. If YouTube/Vimeo can't be reached the item still saves.
+ */
+async function videoThumb(value: Record<string, unknown>, before: Row | null) {
+  const m = value.media as Media | undefined;
+  const v = m?.video && !isFileVideo(m.video) ? m.video : "";
+  const link = v ? parseVideoLink(v) : null;
+  if (!link) return { video_provider: null, video_id: null, auto_thumbnail_url: null };
+  if (
+    before?.video_provider === link.provider &&
+    before?.video_id === link.id &&
+    before?.auto_thumbnail_url
+  )
+    return {
+      video_provider: link.provider,
+      video_id: link.id,
+      auto_thumbnail_url: before.auto_thumbnail_url,
+    };
+  const r = await resolveVideo(v).catch(() => null);
+  return {
+    video_provider: link.provider,
+    video_id: link.id,
+    auto_thumbnail_url: r?.thumbnail ?? null,
+  };
 }
 
 /**

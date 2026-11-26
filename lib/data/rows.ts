@@ -19,6 +19,7 @@ import type {
   TwilightQty,
 } from "@/content/types";
 import { libFields as lib } from "@/lib/placements";
+import { withAutoCover } from "@/lib/video";
 
 // Supabase returns untyped JSON rows; each mapper reads the columns it knows.
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -110,7 +111,7 @@ export const portfolioItem = (r: Row): PortfolioItem => {
     client: opt(r.client),
     category: r.category,
     format: r.format,
-    media: r.media,
+    media: withAutoCover(r.media, r.auto_thumbnail_url, r.title),
     duration: opt(r.duration),
     tag: opt(r.tag),
     meta: opt(r.meta),

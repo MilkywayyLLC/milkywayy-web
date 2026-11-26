@@ -55,6 +55,7 @@ export function FormFields({
                 portfolio={portfolio}
                 row={values}
                 ctx={ctx}
+                setField={onChange}
               />
               {line && (
                 <p className="ad-appears" role="status" data-testid={`line-${f.name}`}>
@@ -76,6 +77,7 @@ function FieldInput({
   portfolio,
   row,
   ctx,
+  setField,
 }: {
   field: Field;
   value: unknown;
@@ -84,6 +86,8 @@ function FieldInput({
   portfolio: Option[];
   row: Values;
   ctx: AdminCtx;
+  /** Another field of the same row (the portfolio media prefills an empty Title). */
+  setField?: (name: string, v: unknown) => void;
 }) {
   const id = useId();
   const described =
@@ -123,6 +127,7 @@ function FieldInput({
           row={row}
           ctx={ctx}
           error={error}
+          setField={setField}
         />
       </div>
     );

@@ -11,6 +11,7 @@ import {
   type PlacementState,
 } from "@/lib/placements";
 import type { UsageItem } from "@/lib/used-on";
+import { withAutoCover } from "@/lib/video";
 import { PRICING_OTHER_KEYS, type Doc } from "./docs";
 import type { Option } from "./fields";
 import type { Row, Section } from "./sections";
@@ -144,7 +145,7 @@ export function libRow(r: Row): LibRow {
     sortOrder: r.sort_order,
     title: String(r.title ?? ""),
     media: (r.media ?? { alt: "" }) as Media,
-    thumb: (r.media as Media | undefined)?.src,
+    thumb: withAutoCover(r.media as Media, r.auto_thumbnail_url as string, "").src,
     format: r.format as never,
     category: r.category as never,
     placements: (r.placements ?? []) as never,

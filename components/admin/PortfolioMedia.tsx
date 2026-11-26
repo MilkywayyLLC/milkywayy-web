@@ -4,14 +4,18 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import type { Media, PortfolioItem } from "@/content/types";
 import type { AdminCtx, VideoFolder } from "@/lib/admin/fields";
-import { checkInstagramReel, importInstagramCover } from "@/lib/admin/media-actions";
+import {
+  checkInstagramReel,
+  importInstagramCover,
+  lookupVideoLink,
+} from "@/lib/admin/media-actions";
 import { imageProblem, uploadImage } from "@/lib/admin/upload-image";
 import type { ReelMatch } from "@/lib/instagram";
 import { instagramShortcode, isInstagramUrl, OUR_INSTAGRAM } from "@/lib/instagram-link";
 import { isFileVideo, kindOf } from "@/lib/media-config";
 import { TOUR_HINT, tourEmbed } from "@/lib/tours";
 import { appearsOn } from "@/lib/admin/sections";
-import { embedUrl, VIDEO_HINT, VIDEO_REFUSED, youtubeShort } from "@/lib/video";
+import { embedUrl, parseVideoLink, VIDEO_HINT, VIDEO_LINK_UNREAD, youtubeThumb } from "@/lib/video";
 import { mb } from "@/lib/video-compress";
 import { ImageField } from "./ImageField";
 import { FocalCrop, imageWarnings, MediaFacts, VideoUpload, Warnings } from "./MediaParts";
@@ -23,11 +27,13 @@ const MAX_PHOTOS = 60;
  * The portfolio item's media, by format (owner, 7 Oct 2026). Only the fields the chosen format
  * uses are shown, with hints written for it:
  *   Photo     a set of photos: multi-upload, drag to reorder, star the cover, alt text each
- *   Reel      an uploaded video (default) or a YouTube Shorts link, plus the cover image; our
+ *   Reel      an uploaded video (default) or a YouTube link, plus the cover image; our
  *             Instagram reel link only while INSTAGRAM_ACCESS_TOKEN is set (owner, 13 Oct 2026)
  *   Long-form a YouTube link (default) or an uploaded video (up to 200 MB, e.g. the home
  *             hero; owner, 19 Oct 2026), plus the cover image
  *   360 tour  a Matterport, Panoee or Kuula link plus the cover image
+ * A YouTube/Vimeo link's cover is optional: the video's own thumbnail is used, and an uploaded
+ * cover overrides it (owner, 26 Nov 2026). Uploaded video files still need a cover.
  * Any item can also link to its Instagram post.
  */
 export function PortfolioMedia({
@@ -36,12 +42,15 @@ export function PortfolioMedia({
   row,
   ctx,
   error,
+  setField,
 }: {
   value: Media | null | undefined;
   onChange: (m: Media) => void;
   row: Record<string, unknown>;
   ctx: AdminCtx;
   error?: string;
+  /** Sets another field of the item: an empty Title is prefilled from the video's title. */
+  setField?: (name: string, v: unknown) => void;
 }) {
   const m = (value ?? { alt: "" }) as Media;
   const set = (patch: Partial<Media>) => onChange({ ...m, ...patch });
@@ -50,6 +59,14 @@ export function PortfolioMedia({
     format: (row.format as PortfolioItem["format"]) ?? "reel",
   });
   const used = appearsOn(row, ctx);
+  // Latest Title, read when a link lookup returns (it may have been typed meanwhile).
+  const title = useRef(row.title);
+  useEffect(() => {
+    title.current = row.title;
+  });
+  const prefillTitle = (t: string) => {
+    if (setField && !String(title.current ?? "").trim()) setField("title", t.slice(0, 80));
+  };
 
   return (
     <div className="ad-pm" data-format={row.format as string} data-testid="portfolio-media">
@@ -63,6 +80,7 @@ export function PortfolioMedia({
           usedOn={used}
           kind={kind}
           instagram={!!ctx.instagram}
+          prefillTitle={prefillTitle}
         />
       ) : kind === "long-form" ? (
         <LongForm
@@ -71,6 +89,7 @@ export function PortfolioMedia({
           onChange={onChange}
           usedOn={used}
           folder={row.category === "ai-avatar" ? "avatars" : "reels"}
+          prefillTitle={prefillTitle}
         />
       ) : (
         <Tour m={m} set={set} onChange={onChange} usedOn={used} />
@@ -315,6 +334,7 @@ function Reel({
   usedOn,
   kind,
   instagram,
+  prefillTitle,
 }: {
   m: Media;
   set: (p: Partial<Media>) => void;
@@ -322,6 +342,7 @@ function Reel({
   usedOn: string[];
   kind: "reel" | "ai-avatar";
   instagram: boolean;
+  prefillTitle: (t: string) => void;
 }) {
   const id = useId();
   const saved =
@@ -332,7 +353,7 @@ function Reel({
   const source = saved === "instagram" && !instagram ? "upload" : saved;
   const file = isFileVideo(m.video);
   const yt = !file ? (m.video ?? "") : "";
-  const ytOk = !yt || !!youtubeShort(yt);
+  const ytOk = !yt || parseVideoLink(yt)?.provider === "youtube";
   const pick = (next: "upload" | "youtube" | "instagram") =>
     set(
       next === "instagram"
@@ -384,9 +405,12 @@ function Reel({
             />
             <span className={ytOk ? "ad-help" : "ad-err"} role={ytOk ? undefined : "alert"}>
               {ytOk
-                ? "A YouTube Shorts link (youtube.com/shorts/…) or a youtu.be/… link. Unlisted is fine."
-                : "Link not recognised. Use youtube.com/shorts/… or youtu.be/…"}
+                ? "A YouTube Shorts link (youtube.com/shorts/…), youtu.be/… or any YouTube video link. Unlisted is fine."
+                : VIDEO_LINK_UNREAD}
             </span>
+            {ytOk && yt && (
+              <LinkCover link={yt} m={m} onChange={onChange} prefillTitle={prefillTitle} />
+            )}
           </div>
         ) : (
           <>
@@ -415,17 +439,117 @@ function Reel({
           </>
         )}
       </fieldset>
-      <ImageField
-        label="Cover image"
-        value={m}
-        onChange={onChange}
-        kind={kind}
-        usedOn={usedOn}
-        bright={kind === "ai-avatar"}
-        required
-        hint="Required: it shows before the video plays."
-      />
+      {source === "youtube" ? (
+        <ImageField
+          label="Custom cover"
+          value={m}
+          onChange={onChange}
+          kind={kind}
+          usedOn={usedOn}
+          bright={kind === "ai-avatar"}
+          hint={LINK_COVER_HINT}
+        />
+      ) : (
+        <ImageField
+          label="Cover image"
+          value={m}
+          onChange={onChange}
+          kind={kind}
+          usedOn={usedOn}
+          bright={kind === "ai-avatar"}
+          required
+          hint="Required: it shows before the video plays."
+        />
+      )}
     </>
+  );
+}
+
+const LINK_COVER_HINT =
+  "Use a custom cover instead: an image uploaded here replaces the video’s own thumbnail.";
+
+/**
+ * Under a YouTube/Vimeo link: a live preview of the video's thumbnail ("Using the YouTube
+ * thumbnail"), or the custom cover with "Remove custom cover" to go back to it. The first lookup
+ * of a new link also prefills an empty Title from the video's title.
+ */
+function LinkCover({
+  link,
+  m,
+  onChange,
+  prefillTitle,
+}: {
+  link: string;
+  m: Media;
+  onChange: (m: Media) => void;
+  prefillTitle: (t: string) => void;
+}) {
+  const parsed = parseVideoLink(link);
+  const key = parsed ? `${parsed.provider}:${parsed.id}` : "";
+  const [found, setFound] = useState<{ key: string; thumb: string | null; error?: string }>();
+  const seen = useRef(key);
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    // The link shown when the editor opened isn't "pasted": don't touch the Title for it.
+    const pasted = seen.current !== key;
+    seen.current = key;
+    const t = setTimeout(async () => {
+      const r = await lookupVideoLink(link);
+      if (!live) return;
+      if (!r.ok) return setFound({ key, thumb: null, error: r.error });
+      setFound({ key, thumb: r.thumbnail });
+      if (pasted && r.title) prefillTitle(r.title);
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- look up only when the video changes
+  }, [key]);
+  if (!parsed) return null;
+  const name = parsed.provider === "youtube" ? "YouTube" : "Vimeo";
+  const answer = found?.key === key ? found : undefined;
+  // YouTube's hqdefault always exists, so it shows at once; the lookup may upgrade it to HD.
+  const thumb =
+    answer?.thumb ?? (parsed.provider === "youtube" ? youtubeThumb(parsed.id) : undefined);
+  if (m.src)
+    return (
+      <div className="ad-btns" data-testid="link-cover">
+        <span className="ad-small">Using your custom cover (below).</span>
+        <button
+          type="button"
+          className="ad-btn quiet small"
+          onClick={() => {
+            const next: Media = { ...m };
+            delete next.src;
+            delete next.width;
+            delete next.height;
+            delete next.focus;
+            onChange(next);
+          }}
+        >
+          Remove custom cover
+        </button>
+      </div>
+    );
+  return (
+    <div className="ad-field" data-testid="link-cover">
+      {thumb ? (
+        <img
+          src={thumb}
+          alt=""
+          style={{ width: "100%", maxWidth: 320, aspectRatio: "16 / 9", objectFit: "cover" }}
+        />
+      ) : null}
+      <span className="ad-small" role="status">
+        {thumb
+          ? `Using the ${name} thumbnail`
+          : answer
+            ? `${name} didn’t give a thumbnail for this video. Upload a custom cover below.`
+            : `Fetching the ${name} thumbnail…`}
+      </span>
+    </div>
   );
 }
 
@@ -441,12 +565,14 @@ function LongForm({
   onChange,
   usedOn,
   folder,
+  prefillTitle,
 }: {
   m: Media;
   set: (p: Partial<Media>) => void;
   onChange: (m: Media) => void;
   usedOn: string[];
   folder: VideoFolder;
+  prefillTitle: (t: string) => void;
 }) {
   const id = useId();
   // No reel `source` here: a leftover "youtube" would read as 9:16 (detectOrientation).
@@ -456,6 +582,7 @@ function LongForm({
   const [moved, setMoved] = useState(false);
   const link = !file ? (m.video ?? "") : "";
   const linkOk = !link || !!embedUrl(link);
+  const auto = source === "youtube" && !!parseVideoLink(link);
   const pick = (next: "youtube" | "upload") => {
     setSource(next);
     // Switching drops the other kind of video, so what's saved matches what's chosen.
@@ -506,11 +633,14 @@ function LongForm({
             />
             <span className={linkOk ? "ad-help" : "ad-err"} role={linkOk ? undefined : "alert"}>
               {!linkOk
-                ? VIDEO_REFUSED
+                ? VIDEO_LINK_UNREAD
                 : moved
                   ? "That’s an Instagram link, so it went to “Instagram post link” below."
-                  : `${VIDEO_HINT}. The cover image shows first; the video loads when someone presses play.`}
+                  : `${VIDEO_HINT}. The cover shows first; the video loads when someone presses play.`}
             </span>
+            {auto && (
+              <LinkCover link={link} m={m} onChange={onChange} prefillTitle={prefillTitle} />
+            )}
           </div>
         ) : (
           <>
@@ -542,15 +672,26 @@ function LongForm({
           </>
         )}
       </fieldset>
-      <ImageField
-        label="Cover image"
-        value={m}
-        onChange={onChange}
-        kind="long-form"
-        usedOn={usedOn}
-        required
-        hint="Required: it shows first, before the video loads."
-      />
+      {source === "youtube" ? (
+        <ImageField
+          label="Custom cover"
+          value={m}
+          onChange={onChange}
+          kind="long-form"
+          usedOn={usedOn}
+          hint={LINK_COVER_HINT}
+        />
+      ) : (
+        <ImageField
+          label="Cover image"
+          value={m}
+          onChange={onChange}
+          kind="long-form"
+          usedOn={usedOn}
+          required
+          hint="Required: it shows first, before the video loads."
+        />
+      )}
     </>
   );
 }
